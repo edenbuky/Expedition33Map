@@ -34,6 +34,8 @@ from constants import (
     DEFAULT_CENTER_LAT,
     DEFAULT_CENTER_LNG,
     DEFAULT_ZOOM,
+    DISPLAY_LAT_NUDGE,
+    DISPLAY_LNG_NUDGE,
     FOLIUM_COLOR_HEX,
     IMAGE_BOUNDS,
     IMG_H,
@@ -57,6 +59,11 @@ from constants import (
 # ---------------------------------------------------------------------------
 _PROJECT_ROOT = Path(__file__).parent
 _DEFAULT_IMG_PATH = _PROJECT_ROOT / MAP_IMAGE_PATH
+
+
+def _display_location(lat: float, lng: float) -> list[float]:
+    """Apply a small global display nudge to rendered map objects."""
+    return [lat + DISPLAY_LAT_NUDGE, lng + DISPLAY_LNG_NUDGE]
 
 
 # ===========================================================================
@@ -422,7 +429,7 @@ def build_map(
         folium.Marker(
             # location = [lat, lng] in CRS.Simple space
             # Col.LAT = "x" column, Col.LNG = "y" column
-            location=[float(row[Col.LAT]), float(row[Col.LNG])],
+            location=_display_location(float(row[Col.LAT]), float(row[Col.LNG])),
             icon=icon,
             popup=_make_popup(row, completed),
             tooltip=f"<b>{row[Col.NAME]}</b><br><i>{style.label}</i>",
@@ -435,7 +442,7 @@ def build_map(
     if route_coords and len(route_coords) >= 2:
         # Dashed path: A → [waypoints] → B
         folium.PolyLine(
-            locations=[[lat, lng] for lat, lng in route_coords],
+            locations=[_display_location(lat, lng) for lat, lng in route_coords],
             color=ROUTE_LINE_COLOR,
             weight=ROUTE_LINE_WEIGHT,
             opacity=ROUTE_LINE_OPACITY,
@@ -445,7 +452,7 @@ def build_map(
 
         # Start marker — glowing circle
         folium.CircleMarker(
-            location=list(route_coords[0]),
+            location=_display_location(*route_coords[0]),
             radius=12,
             color=ROUTE_LINE_COLOR,
             fill=True,
@@ -457,7 +464,7 @@ def build_map(
 
         # End marker — green circle
         folium.CircleMarker(
-            location=list(route_coords[-1]),
+            location=_display_location(*route_coords[-1]),
             radius=12,
             color="#27ae60",
             fill=True,

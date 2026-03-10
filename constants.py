@@ -66,6 +66,12 @@ OFFSET_X_DEFAULT: Final[float] = 0.0   # px — horizontal frame width (each sid
 OFFSET_Y_DEFAULT: Final[float] = 0.0   # px — vertical   frame width (each side)
 OFFSET_MAX:       Final[float] = 500.0  # px — slider upper bound
 
+# Global display nudge applied to rendered map objects.
+# Positive lng moves POIs and route overlays to the right on the map.
+# Positive lat moves them upward in this CRS.Simple setup.
+DISPLAY_LNG_NUDGE: Final[float] = 9.0
+DISPLAY_LAT_NUDGE: Final[float] = 5
+
 # ---------------------------------------------------------------------------
 # Developer / Calibration Mode
 # ---------------------------------------------------------------------------

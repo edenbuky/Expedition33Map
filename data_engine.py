@@ -27,6 +27,8 @@ import streamlit as st
 from constants import (
     Col,
     CSV_FILENAME,
+    DISPLAY_LAT_NUDGE,
+    DISPLAY_LNG_NUDGE,
     IMG_H,
     IMG_W,
     LAT_NE,
@@ -543,7 +545,10 @@ def fly_to_poi(df: pd.DataFrame, item_id: str) -> None:
     if row.empty:
         return
     r = row.iloc[0]
-    st.session_state[SK.MAP_CENTER] = (float(r[Col.LAT]), float(r[Col.LNG]))
+    st.session_state[SK.MAP_CENTER] = (
+        float(r[Col.LAT]) + DISPLAY_LAT_NUDGE,
+        float(r[Col.LNG]) + DISPLAY_LNG_NUDGE,
+    )
     st.session_state[SK.MAP_ZOOM] = 5
 
 
