@@ -1,0 +1,6 @@
+.cursor/
+.cursorignore
+.DS_Store
+__pycache__/
+*.pyc
+smoke_test_map.html

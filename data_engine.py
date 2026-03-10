@@ -27,18 +27,16 @@ import streamlit as st
 from constants import (
     Col,
     CSV_FILENAME,
-    DISPLAY_LAT_NUDGE,
-    DISPLAY_LNG_NUDGE,
     IMG_H,
     IMG_W,
     LAT_NE,
     LAT_SW,
     LNG_NE,
     LNG_SW,
-    OFFSET_X_DEFAULT,
-    OFFSET_Y_DEFAULT,
     ROUTE_CORRIDOR_PX,
     SK,
+    shift_poi_lat,
+    shift_poi_lng,
 )
 
 logger = logging.getLogger(__name__)
@@ -53,89 +51,38 @@ _DEFAULT_CSV = Path(__file__).parent / CSV_FILENAME
 # 1.  COORDINATE CONVERSION  (pure functions — no side-effects, easily tested)
 # ===========================================================================
 
-def latlon_to_pixel(
-    lat: float,
-    lng: float,
-    offset_x: float = 0.0,
-    offset_y: float = 0.0,
-) -> tuple[float, float]:
+def latlon_to_pixel(lat: float, lng: float) -> tuple[float, float]:
     """
     Convert a CRS.Simple (lat, lng) coordinate to image pixel (px_x, px_y).
 
-    Formula with optional frame offset
-    ------------------------------------
-      px_x = OFFSET_X + (lng - LNG_SW) / (LNG_NE - LNG_SW) * (IMG_W - 2*OFFSET_X)
-      px_y = OFFSET_Y + (LAT_SW - lat) / (LAT_SW - LAT_NE) * (IMG_H - 2*OFFSET_Y)
-
-    When offset_x = offset_y = 0 this reduces to the original canonical formula.
-    Non-zero offsets account for a visual frame/border in the source image:
-    the data range still maps to [LNG_SW, LNG_NE] × [LAT_NE, LAT_SW] in
-    coordinate space, but now lands on the *inner* pixel area
-    [OFFSET_X : IMG_W-OFFSET_X] × [OFFSET_Y : IMG_H-OFFSET_Y].
+    Formula
+    -------
+      px_x = (lng - LNG_SW) / (LNG_NE - LNG_SW) * IMG_W
+      px_y = (LAT_SW - lat) / (LAT_SW - LAT_NE) * IMG_H
 
     Parameters
     ----------
     lat      : CRS.Simple latitude   (vertical axis,   range −260 … 30)
     lng      : CRS.Simple longitude  (horizontal axis, range   20 … 215)
-    offset_x : Frame width in pixels on the left AND right edges (default 0).
-    offset_y : Frame height in pixels on the top  AND bottom edges (default 0).
 
     Returns
     -------
     (px_x, px_y) — pixel column and row (floats; callers may round).
     """
-    active_w = IMG_W - 2.0 * offset_x
-    active_h = IMG_H - 2.0 * offset_y
-    px_x = offset_x + (lng - LNG_SW) / (LNG_NE - LNG_SW) * active_w
-    px_y = offset_y + (LAT_SW - lat) / (LAT_SW - LAT_NE) * active_h
+    px_x = (lng - LNG_SW) / (LNG_NE - LNG_SW) * IMG_W
+    px_y = (LAT_SW - lat) / (LAT_SW - LAT_NE) * IMG_H
     return px_x, px_y
 
 
-def pixel_to_latlon(
-    px_x: float,
-    px_y: float,
-    offset_x: float = 0.0,
-    offset_y: float = 0.0,
-) -> tuple[float, float]:
+def pixel_to_latlon(px_x: float, px_y: float) -> tuple[float, float]:
     """
-    Inverse of :func:`latlon_to_pixel` — accounts for the same frame offset.
+    Inverse of :func:`latlon_to_pixel`.
 
     Useful for round-trip tests and for debugging clicked pixel positions.
     """
-    active_w = IMG_W - 2.0 * offset_x
-    active_h = IMG_H - 2.0 * offset_y
-    lng = (px_x - offset_x) / active_w * (LNG_NE - LNG_SW) + LNG_SW
-    lat = LAT_SW - (px_y - offset_y) / active_h * (LAT_SW - LAT_NE)
+    lng = px_x / IMG_W * (LNG_NE - LNG_SW) + LNG_SW
+    lat = LAT_SW - px_y / IMG_H * (LAT_SW - LAT_NE)
     return lat, lng
-
-
-def compute_pixels(
-    df: pd.DataFrame,
-    offset_x: float = 0.0,
-    offset_y: float = 0.0,
-) -> pd.DataFrame:
-    """
-    Return a *copy* of *df* with ``px_x`` and ``px_y`` recomputed using
-    the given frame offsets.
-
-    This is intentionally NOT cached — it's called only inside
-    :func:`proximity_routing` when non-zero offsets are active, and is
-    cheap (vectorised NumPy over 374 rows).  Routing distances will then
-    reflect the offset-adjusted pixel space, giving correct "closeness"
-    results even after calibration.
-
-    Parameters
-    ----------
-    df       : DataFrame with Col.LAT ("x") and Col.LNG ("y") columns.
-    offset_x : Horizontal frame offset in pixels.
-    offset_y : Vertical   frame offset in pixels.
-    """
-    active_w = IMG_W - 2.0 * offset_x
-    active_h = IMG_H - 2.0 * offset_y
-    out = df.copy()
-    out[Col.PX_X] = offset_x + (df[Col.LNG] - LNG_SW) / (LNG_NE - LNG_SW) * active_w
-    out[Col.PX_Y] = offset_y + (LAT_SW - df[Col.LAT]) / (LAT_SW - LAT_NE) * active_h
-    return out
 
 
 def euclidean_px(ax: float, ay: float, bx: float, by: float) -> float:
@@ -339,8 +286,6 @@ def proximity_routing(
     id_b: str,
     n: int = 5,
     corridor_px: float = ROUTE_CORRIDOR_PX,
-    offset_x: float = 0.0,
-    offset_y: float = 0.0,
 ) -> tuple[list[str], list[tuple[float, float]]]:
     """
     Given two POI IDs, find up to *n* intermediate POIs that lie within
@@ -377,13 +322,6 @@ def proximity_routing(
     ------
     ValueError  if id_a == id_b, or if either ID is not found in *df*.
     """
-    # ------------------------------------------------------------------
-    # If non-zero offsets are active, recompute pixel coords so routing
-    # distances reflect the calibrated frame geometry.
-    # ------------------------------------------------------------------
-    if offset_x != 0.0 or offset_y != 0.0:
-        df = compute_pixels(df, offset_x, offset_y)
-
     # ------------------------------------------------------------------
     # Guard clauses (architect-review R-03)
     # ------------------------------------------------------------------
@@ -494,10 +432,7 @@ def init_state() -> None:
     All mutable defaults (set, list, dict) are created fresh to avoid
     aliasing bugs from shared default objects.
     """
-    from constants import (
-        DEFAULT_CENTER_LAT, DEFAULT_CENTER_LNG, DEFAULT_ZOOM,
-        OFFSET_X_DEFAULT, OFFSET_Y_DEFAULT,
-    )
+    from constants import DEFAULT_CENTER_LAT, DEFAULT_CENTER_LNG, DEFAULT_ZOOM
 
     _defaults: dict = {
         SK.COMPLETED:    set(),
@@ -508,8 +443,6 @@ def init_state() -> None:
         SK.FILTERS:      {"category": "All"},
         SK.SEARCH:       "",
         SK.ROUTE_N:      5,
-        SK.OFFSET_X:     OFFSET_X_DEFAULT,
-        SK.OFFSET_Y:     OFFSET_Y_DEFAULT,
     }
 
     for key, default in _defaults.items():
@@ -546,8 +479,8 @@ def fly_to_poi(df: pd.DataFrame, item_id: str) -> None:
         return
     r = row.iloc[0]
     st.session_state[SK.MAP_CENTER] = (
-        float(r[Col.LAT]) + DISPLAY_LAT_NUDGE,
-        float(r[Col.LNG]) + DISPLAY_LNG_NUDGE,
+        shift_poi_lat(float(r[Col.LAT])),
+        shift_poi_lng(float(r[Col.LNG])),
     )
     st.session_state[SK.MAP_ZOOM] = 5
 

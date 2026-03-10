@@ -23,7 +23,7 @@ from typing import Final
 LAT_SW: Final[float] = 30.0     # top of coord range  → pixel row 0
 LAT_NE: Final[float] = -260.0   # bottom              → pixel row 6828
 
-LNG_SW: Final[float] = 20.0     # left of coord range → pixel col 0
+LNG_SW: Final[float] = -26.05     # left of coord range → pixel col 0
 LNG_NE: Final[float] = 215.0    # right               → pixel col 8192
 
 #: Source image dimensions in pixels.
@@ -33,51 +33,31 @@ IMG_H: Final[int] = 6828
 # Folium ImageOverlay bounds: [[SW_lat, SW_lng], [NE_lat, NE_lng]]
 # NE_lat is numerically smaller (-260) because lat axis is inverted.
 IMAGE_BOUNDS: Final[list[list[float]]] = [
-    [LAT_NE, LNG_SW],   # bottom-left  → [-260, 20]
-    [LAT_SW, LNG_NE],   # top-right    → [30,  215]
+    [LAT_NE, LNG_SW],   # bottom-left
+    [LAT_SW, LNG_NE],   # top-right
 ]
 
 #: Default map center (rough midpoint of the coordinate range).
 DEFAULT_CENTER_LAT: Final[float] = (LAT_SW + LAT_NE) / 2   # -115.0
-DEFAULT_CENTER_LNG: Final[float] = (LNG_SW + LNG_NE) / 2   # 117.5
+DEFAULT_CENTER_LNG: Final[float] = (LNG_SW + LNG_NE) / 2
 DEFAULT_ZOOM: Final[int] = 2
 MIN_ZOOM: Final[int] = 1
 MAX_ZOOM: Final[int] = 6
 
+POI_LAT_SHIFT_RATIO: Final[float] = 0.02
+POI_LAT_SHIFT: Final[float] = (LAT_SW - LAT_NE) * POI_LAT_SHIFT_RATIO
+POI_LNG_SHIFT_RATIO: Final[float] = -0.05
+POI_LNG_SHIFT: Final[float] = (LNG_NE - LNG_SW) * POI_LNG_SHIFT_RATIO
 
-# ---------------------------------------------------------------------------
-# Coordinate Offset / Calibration
-# ---------------------------------------------------------------------------
-# The source image may have a visual frame/border around the active map area.
-# OFFSET_X and OFFSET_Y represent that frame width in *pixels*.
-#
-# Effect on the pixel formula:
-#   px_x = OFFSET_X + (lng - LNG_SW) / (LNG_NE - LNG_SW) * (IMG_W - 2*OFFSET_X)
-#   px_y = OFFSET_Y + (LAT_SW - lat) / (LAT_SW - LAT_NE) * (IMG_H - 2*OFFSET_Y)
-#
-# Effect on ImageOverlay bounds:
-#   The bounds EXPAND so that the full image (including frame) is placed
-#   correctly in CRS.Simple space — see map_component.compute_image_bounds().
-#
-# At runtime, offset values are stored in st.session_state (SK.OFFSET_X /
-# SK.OFFSET_Y) so calibration sliders can adjust them live without reloading.
-# These module-level values are the STARTUP DEFAULTS only.
-OFFSET_X_DEFAULT: Final[float] = 0.0   # px — horizontal frame width (each side)
-OFFSET_Y_DEFAULT: Final[float] = 0.0   # px — vertical   frame width (each side)
-OFFSET_MAX:       Final[float] = 500.0  # px — slider upper bound
 
-# Global display nudge applied to rendered map objects.
-# Positive lng moves POIs and route overlays to the right on the map.
-# Positive lat moves them upward in this CRS.Simple setup.
-DISPLAY_LNG_NUDGE: Final[float] = 9.0
-DISPLAY_LAT_NUDGE: Final[float] = 5
+def shift_poi_lat(lat: float) -> float:
+    """Shift rendered POIs vertically without changing image bounds."""
+    return lat + POI_LAT_SHIFT
 
-# ---------------------------------------------------------------------------
-# Developer / Calibration Mode
-# ---------------------------------------------------------------------------
-#: When True, the sidebar shows live OFFSET_X / OFFSET_Y calibration sliders.
-#: Set to False (or driven by an env var) to hide them in production.
-DEV_MODE: bool = True
+
+def shift_poi_lng(lng: float) -> float:
+    """Shift rendered POIs horizontally without changing image bounds."""
+    return lng + POI_LNG_SHIFT
 
 
 # ---------------------------------------------------------------------------
@@ -95,8 +75,6 @@ class SK:
     FILTERS:      Final[str] = "compass.filters"        # dict
     SEARCH:       Final[str] = "compass.search"         # str
     ROUTE_N:      Final[str] = "compass.route_n"        # int — waypoint count
-    OFFSET_X:     Final[str] = "compass.offset_x"       # float — horizontal frame px
-    OFFSET_Y:     Final[str] = "compass.offset_y"       # float — vertical   frame px
 
     #: All keys with their safe default values (used by init_state()).
     DEFAULTS: Final[dict] = {
@@ -108,9 +86,6 @@ class SK:
         "compass.filters":      None,   # built as dict in init_state
         "compass.search":       "",
         "compass.route_n":      5,
-        # Calibration offsets — start at 0 (no frame assumed)
-        "compass.offset_x":     0.0,
-        "compass.offset_y":     0.0,
     }
 
 

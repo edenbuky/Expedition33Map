@@ -67,4 +67,3 @@ The background image is loaded from `assets/map_bg.avif`.
 ## Notes
 
 - The app uses `CRS.Simple` coordinates for the custom image overlay.
-- A developer calibration panel is available when `DEV_MODE` is enabled in `constants.py`.

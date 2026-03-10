@@ -34,16 +34,8 @@ from constants import (
     DEFAULT_CENTER_LAT,
     DEFAULT_CENTER_LNG,
     DEFAULT_ZOOM,
-    DISPLAY_LAT_NUDGE,
-    DISPLAY_LNG_NUDGE,
     FOLIUM_COLOR_HEX,
     IMAGE_BOUNDS,
-    IMG_H,
-    IMG_W,
-    LAT_NE,
-    LAT_SW,
-    LNG_NE,
-    LNG_SW,
     MAP_IMAGE_MIME,
     MAP_IMAGE_PATH,
     MAX_ZOOM,
@@ -52,6 +44,8 @@ from constants import (
     ROUTE_LINE_DASH,
     ROUTE_LINE_OPACITY,
     ROUTE_LINE_WEIGHT,
+    shift_poi_lat,
+    shift_poi_lng,
 )
 
 # ---------------------------------------------------------------------------
@@ -59,80 +53,6 @@ from constants import (
 # ---------------------------------------------------------------------------
 _PROJECT_ROOT = Path(__file__).parent
 _DEFAULT_IMG_PATH = _PROJECT_ROOT / MAP_IMAGE_PATH
-
-
-def _display_location(lat: float, lng: float) -> list[float]:
-    """Apply a small global display nudge to rendered map objects."""
-    return [lat + DISPLAY_LAT_NUDGE, lng + DISPLAY_LNG_NUDGE]
-
-
-# ===========================================================================
-# COORDINATE OFFSET — ImageOverlay bounds computation
-# ===========================================================================
-
-def compute_image_bounds(
-    offset_x: float = 0.0,
-    offset_y: float = 0.0,
-) -> list[list[float]]:
-    """
-    Compute the Folium ImageOverlay ``bounds`` that correctly positions the
-    full image (including any visual frame/border) in CRS.Simple space.
-
-    Background
-    ----------
-    In CRS.Simple the ImageOverlay ``bounds`` = [[SW_lat, SW_lng], [NE_lat, NE_lng]]
-    define where the *entire image file* is placed on the map.  When the image
-    has a frame of ``offset_x`` pixels on each horizontal side and ``offset_y``
-    pixels on each vertical side, the *active map content* occupies the inner
-    pixel rectangle [offset_x : IMG_W-offset_x, offset_y : IMG_H-offset_y].
-
-    We want the data coordinate range ([LAT_NE, LNG_SW] → [LAT_SW, LNG_NE])
-    to map to that inner rectangle.  To achieve this we must EXPAND the overlay
-    bounds beyond the data range — the frame area maps to "extra" coordinates
-    outside the data range.
-
-    Derivation
-    ----------
-    From the offset pixel formula:
-        px_x = offset_x + (lng - LNG_SW) / (LNG_NE - LNG_SW) * (IMG_W - 2*offset_x)
-
-    Solving for ``lng`` when px_x = 0  (left image edge):
-        lng_left  = LNG_SW - offset_x  * (LNG_NE - LNG_SW) / (IMG_W - 2*offset_x)
-
-    Solving for ``lng`` when px_x = IMG_W  (right image edge):
-        lng_right = LNG_SW + (IMG_W - offset_x) * (LNG_NE - LNG_SW) / (IMG_W - 2*offset_x)
-
-    Analogously for lat (note: lat=LAT_SW maps to top/row-0, lat=LAT_NE to bottom):
-        lat_top   = LAT_SW + offset_y  * (LAT_SW - LAT_NE) / (IMG_H - 2*offset_y)
-        lat_bot   = LAT_SW - (IMG_H - offset_y) * (LAT_SW - LAT_NE) / (IMG_H - 2*offset_y)
-
-    When offset_x = offset_y = 0 the result is the original IMAGE_BOUNDS.
-
-    Returns
-    -------
-    [[lat_bot, lng_left], [lat_top, lng_right]]
-      i.e.  [[SW_lat, SW_lng], [NE_lat, NE_lng]]  in Folium convention.
-    """
-    if offset_x == 0.0 and offset_y == 0.0:
-        return IMAGE_BOUNDS   # fast path — no allocation
-
-    lng_range = LNG_NE - LNG_SW
-    lat_range = LAT_SW - LAT_NE   # positive: LAT_SW=30 > LAT_NE=-260
-
-    active_w = IMG_W - 2.0 * offset_x
-    active_h = IMG_H - 2.0 * offset_y
-
-    # Guard: avoid division by zero if someone sets offset to IMG/2
-    if active_w <= 0 or active_h <= 0:
-        return IMAGE_BOUNDS
-
-    lng_left  = LNG_SW - offset_x * lng_range / active_w
-    lng_right = LNG_SW + (IMG_W - offset_x) * lng_range / active_w
-
-    lat_top   = LAT_SW + offset_y * lat_range / active_h
-    lat_bot   = LAT_SW - (IMG_H - offset_y) * lat_range / active_h
-
-    return [[lat_bot, lng_left], [lat_top, lng_right]]
 
 
 # ===========================================================================
@@ -175,6 +95,11 @@ def _encode_image(img_path: str) -> str:
 def _hex_color(folium_color: str) -> str:
     """Resolve a Folium color name to a CSS hex string."""
     return FOLIUM_COLOR_HEX.get(folium_color, folium_color)
+
+
+def _shift_location(lat: float, lng: float) -> list[float]:
+    """Apply the configured POI shifts to a map location."""
+    return [shift_poi_lat(lat), shift_poi_lng(lng)]
 
 
 def _make_poi_icon(
@@ -328,8 +253,6 @@ def build_map(
     route_coords: Optional[list[tuple[float, float]]] = None,
     waypoint_ids: Optional[list[str]] = None,
     img_path: str = str(_DEFAULT_IMG_PATH),
-    offset_x: float = 0.0,
-    offset_y: float = 0.0,
 ) -> folium.Map:
     """
     Build and return a fully configured Folium map.
@@ -344,13 +267,6 @@ def build_map(
     Setting ``map_center`` in session_state and triggering a Streamlit rerun
     is the mechanism that achieves "fly-to" behaviour.
 
-    Offset / Calibration
-    ---------------------
-    ``offset_x`` and ``offset_y`` are frame widths in pixels.  They expand
-    the ImageOverlay bounds via :func:`compute_image_bounds` so the image's
-    visual frame/border lands *outside* the data coordinate range and markers
-    align with the actual map content inside the frame.
-
     Parameters
     ----------
     df            : Filtered DataFrame (from data_engine.get_filtered).
@@ -362,18 +278,11 @@ def build_map(
     route_coords  : Full [(lat,lng), …] path from proximity_routing().
     waypoint_ids  : Intermediate waypoint IDs (rendered distinctly).
     img_path      : Absolute path to the AVIF map file.
-    offset_x      : Horizontal frame offset in pixels (default 0).
-    offset_y      : Vertical   frame offset in pixels (default 0).
     """
     # ------------------------------------------------------------------
     # R-02: Center injection — fly_to overrides persisted center
     # ------------------------------------------------------------------
     center = list(fly_to) if fly_to is not None else list(map_center)
-
-    # ------------------------------------------------------------------
-    # Compute offset-adjusted ImageOverlay bounds
-    # ------------------------------------------------------------------
-    overlay_bounds = compute_image_bounds(offset_x, offset_y)
 
     # ------------------------------------------------------------------
     # Initialise Folium map with CRS.Simple
@@ -396,7 +305,7 @@ def build_map(
     img_data_uri = _encode_image(img_path)
     folium.raster_layers.ImageOverlay(
         image=img_data_uri,
-        bounds=overlay_bounds,   # Offset-expanded bounds (or IMAGE_BOUNDS if 0)
+        bounds=IMAGE_BOUNDS,
         opacity=1.0,
         name="Expedition 33 Map",
         interactive=False,      # don't intercept clicks
@@ -429,7 +338,7 @@ def build_map(
         folium.Marker(
             # location = [lat, lng] in CRS.Simple space
             # Col.LAT = "x" column, Col.LNG = "y" column
-            location=_display_location(float(row[Col.LAT]), float(row[Col.LNG])),
+            location=_shift_location(float(row[Col.LAT]), float(row[Col.LNG])),
             icon=icon,
             popup=_make_popup(row, completed),
             tooltip=f"<b>{row[Col.NAME]}</b><br><i>{style.label}</i>",
@@ -442,7 +351,7 @@ def build_map(
     if route_coords and len(route_coords) >= 2:
         # Dashed path: A → [waypoints] → B
         folium.PolyLine(
-            locations=[_display_location(lat, lng) for lat, lng in route_coords],
+            locations=[_shift_location(lat, lng) for lat, lng in route_coords],
             color=ROUTE_LINE_COLOR,
             weight=ROUTE_LINE_WEIGHT,
             opacity=ROUTE_LINE_OPACITY,
@@ -452,7 +361,7 @@ def build_map(
 
         # Start marker — glowing circle
         folium.CircleMarker(
-            location=_display_location(*route_coords[0]),
+            location=_shift_location(*route_coords[0]),
             radius=12,
             color=ROUTE_LINE_COLOR,
             fill=True,
@@ -464,7 +373,7 @@ def build_map(
 
         # End marker — green circle
         folium.CircleMarker(
-            location=_display_location(*route_coords[-1]),
+            location=_shift_location(*route_coords[-1]),
             radius=12,
             color="#27ae60",
             fill=True,

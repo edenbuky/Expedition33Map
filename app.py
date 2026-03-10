@@ -35,11 +35,7 @@ from constants import (
     DEFAULT_CENTER_LAT,
     DEFAULT_CENTER_LNG,
     DEFAULT_ZOOM,
-    DEV_MODE,
     FOLIUM_COLOR_HEX,
-    OFFSET_MAX,
-    OFFSET_X_DEFAULT,
-    OFFSET_Y_DEFAULT,
     ROUTE_DEFAULT_N,
     ROUTE_MAX_WAYPOINTS,
     SK,
@@ -406,8 +402,6 @@ with st.sidebar:
                         id_a=id_a,
                         id_b=id_b,
                         n=route_n,
-                        offset_x=float(st.session_state.get(SK.OFFSET_X, OFFSET_X_DEFAULT)),
-                        offset_y=float(st.session_state.get(SK.OFFSET_Y, OFFSET_Y_DEFAULT)),
                     )
                     st.session_state[SK.ROUTE_POINTS] = [id_a, id_b]
                     st.session_state["compass.route_coords"] = coords
@@ -453,77 +447,6 @@ with st.sidebar:
                 unsafe_allow_html=True,
             )
 
-    # ── 🛠 Calibration Panel (DEV_MODE only) ──────────────────────────────
-    if DEV_MODE:
-        with st.expander("🛠 Calibration", expanded=False):
-            st.markdown(
-                '<div style="font-size:0.72rem;color:#7a6e5a;margin-bottom:0.6rem;">'
-                "Adjust OFFSET_X / OFFSET_Y to align markers with the visual map "
-                "content when the image has a frame or border. "
-                "Once aligned, set those values as <code>OFFSET_X_DEFAULT</code> / "
-                "<code>OFFSET_Y_DEFAULT</code> in <code>constants.py</code> and "
-                "disable <code>DEV_MODE</code>."
-                "</div>",
-                unsafe_allow_html=True,
-            )
-
-            # Current values from session state
-            cur_ox = float(st.session_state.get(SK.OFFSET_X, OFFSET_X_DEFAULT))
-            cur_oy = float(st.session_state.get(SK.OFFSET_Y, OFFSET_Y_DEFAULT))
-
-            new_ox = st.slider(
-                "OFFSET_X  (horizontal frame px)",
-                min_value=0.0,
-                max_value=float(OFFSET_MAX),
-                value=cur_ox,
-                step=1.0,
-                key="widget_offset_x",
-                help="Pixels cropped from each horizontal edge of the image. "
-                     "Increase until markers align with left/right map edges.",
-            )
-            new_oy = st.slider(
-                "OFFSET_Y  (vertical frame px)",
-                min_value=0.0,
-                max_value=float(OFFSET_MAX),
-                value=cur_oy,
-                step=1.0,
-                key="widget_offset_y",
-                help="Pixels cropped from each vertical edge of the image. "
-                     "Increase until markers align with top/bottom map edges.",
-            )
-
-            # Live readout of the computed bounds
-            from map_component import compute_image_bounds
-            preview_bounds = compute_image_bounds(new_ox, new_oy)
-            sw, ne = preview_bounds
-            st.markdown(
-                f'<div style="font-size:0.7rem;color:#7a6e5a;'
-                f'font-family:monospace;margin-top:0.4rem;">'
-                f"ImageOverlay bounds preview:<br>"
-                f"SW [{sw[0]:.2f}, {sw[1]:.2f}] → "
-                f"NE [{ne[0]:.2f}, {ne[1]:.2f}]</div>",
-                unsafe_allow_html=True,
-            )
-
-            # Apply button — only triggers rerun when values actually change
-            if new_ox != cur_ox or new_oy != cur_oy:
-                st.session_state[SK.OFFSET_X] = new_ox
-                st.session_state[SK.OFFSET_Y] = new_oy
-                st.session_state["compass.map_key"] += 1
-                st.rerun()
-
-            # Reset to defaults
-            if st.button("↩ Reset offsets to 0", key="btn_reset_offsets"):
-                st.session_state[SK.OFFSET_X] = 0.0
-                st.session_state[SK.OFFSET_Y] = 0.0
-                st.session_state["compass.map_key"] += 1
-                st.rerun()
-
-            st.caption(
-                f"Active: OFFSET_X={cur_ox:.0f}px  OFFSET_Y={cur_oy:.0f}px"
-            )
-
-
 # ===========================================================================
 # MAIN PANEL
 # ===========================================================================
@@ -548,8 +471,6 @@ route_points = de.get_route_points()
 route_coords = st.session_state.get("compass.route_coords")
 waypoint_ids = st.session_state.get("compass.waypoint_ids", [])
 completed_ids = st.session_state[SK.COMPLETED]
-offset_x     = float(st.session_state.get(SK.OFFSET_X, OFFSET_X_DEFAULT))
-offset_y     = float(st.session_state.get(SK.OFFSET_Y, OFFSET_Y_DEFAULT))
 
 # ── Build Folium map (Layer-2/3 caching inside build_map) ──────────────────
 folium_map = mc.build_map(
@@ -561,8 +482,6 @@ folium_map = mc.build_map(
     map_zoom=map_zoom,
     route_coords=route_coords,
     waypoint_ids=waypoint_ids,
-    offset_x=offset_x,
-    offset_y=offset_y,
 )
 
 # Clear fly_to after it's been consumed by this render

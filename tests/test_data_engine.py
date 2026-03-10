@@ -41,6 +41,8 @@ sys.modules["streamlit"] = _st_mock
 from constants import (  # noqa: E402
     Col, IMG_H, IMG_W, LAT_NE, LAT_SW, LNG_NE, LNG_SW, CSV_FILENAME,
     DEFAULT_CENTER_LAT, DEFAULT_CENTER_LNG, SK,
+    shift_poi_lat,
+    shift_poi_lng,
 )
 from data_engine import (  # noqa: E402
     _dist_point_to_segment,
@@ -353,8 +355,8 @@ class TestFlyTo:
         data_engine.fly_to_poi(full_df, target_id)
 
         new_center = state[SK.MAP_CENTER]
-        assert abs(new_center[0] - float(target_row[Col.LAT])) < TOL
-        assert abs(new_center[1] - float(target_row[Col.LNG])) < TOL
+        assert abs(new_center[0] - shift_poi_lat(float(target_row[Col.LAT]))) < TOL
+        assert abs(new_center[1] - shift_poi_lng(float(target_row[Col.LNG]))) < TOL
 
     def test_fly_to_increases_zoom(self, full_df):
         """fly_to_poi should zoom in (zoom > DEFAULT_ZOOM)."""
