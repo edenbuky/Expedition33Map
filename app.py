@@ -32,7 +32,6 @@ from constants import (
     APP_TITLE,
     CATEGORY_STYLES,
     Col,
-    COMPLETED_ICON,
     DEFAULT_CENTER_LAT,
     DEFAULT_CENTER_LNG,
     DEFAULT_ZOOM,
@@ -41,7 +40,6 @@ from constants import (
     OFFSET_MAX,
     OFFSET_X_DEFAULT,
     OFFSET_Y_DEFAULT,
-    PENDING_ICON,
     ROUTE_DEFAULT_N,
     ROUTE_MAX_WAYPOINTS,
     SK,
@@ -333,7 +331,6 @@ with st.sidebar:
                 name_class = "poi-name done" if completed else "poi-name"
                 st.markdown(
                     f'<div class="{name_class}" title="{pname}">'
-                    f"{COMPLETED_ICON if completed else PENDING_ICON} "
                     f"<b>{pname}</b> "
                     f'<span class="poi-cat-badge">{style.label}</span>'
                     f"</div>",

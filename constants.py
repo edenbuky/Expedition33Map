@@ -269,9 +269,6 @@ APP_ICON:     Final[str] = "🧭"
 APP_LAYOUT:   Final[str] = "wide"
 SIDEBAR_WIDTH: Final[int] = 360   # approximate CSS px — informational only
 
-COMPLETED_ICON: Final[str] = "✅"
-PENDING_ICON:   Final[str] = "⬜"
-
 
 # ---------------------------------------------------------------------------
 # File Paths  (relative to project root — resolved at runtime by each module)
